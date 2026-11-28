@@ -60,7 +60,7 @@ fn work_ok() {
 }
 ```
 
-I don't like such tests for few reasons, which I described in [`Why mock`](../why-mock) post. So, I thought why not try to write mocking library myself? After all, it's a pet project and I have no deadlines, why not switch focus to something different? Besides, I always wondered how such libraries work under the bonnet. And so I started working on custom mocking library.
+I don't like such tests for few reasons, which I described in [`Why mock`](../why-mock) post. So, I thought why not try to write mocking library myself? After all, it's a pet project and I have no deadlines, why not switch focus to something different? Besides, I always wondered how such libraries work under the hood. And so I started working on custom mocking library.
 
 This is backstory of how I created [`automock`](https://crates.io/crates/automock) - crate for mocking that has all features that I missed to write good unit-tests in Rust. You can read about it more in its documentation, what and how it can and can't, but here we're going to focus on how it was created.
 
