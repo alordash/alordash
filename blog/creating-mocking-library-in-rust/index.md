@@ -131,13 +131,21 @@ Now, let's talk about what it should look like from user's perspective.
 I want mocks creation to be as simple and uninvasive as possible. User must apply minimal changes to source code in order to make it mockable. This is why we will aim to use only single `#[mock]` procedural macro attribute that makes everything it applies to (struct, trait, `impl` block, function) mockable, like this:
 
 ```rust
-#[mock] // introduces `WorkerMock` type
+#[mock] // creates `WorkerMock`
 trait Worker { fn work(&self, v: i32) -> i32; }
 ```
 
+To control mock's behavior I propose following syntax:
 
+```rust
+let mut worker = WorkerMock::new();
+worker.setup()  // separate function to separate `worker.work()` and `worker.setup().work()`
+      .work(1).returns(2);
+```
 
-Now let's discuss what boilerplate code we should generate.
+Basically we call `setup` function once and it returns some special type that allows us to configure our mock in a fluent-API style.
+
+Now let's discuss the generated code.
 
 ## Generated Code
 
@@ -156,7 +164,7 @@ we need to generate:
 
 1. `TraitMock` struct;
 2. for each function separate `foo_Args` and `bar_Args` structs;
-3. `TraitSetup` struct for a way to 
+3. `TraitSetup` struct that's returned by `setup()` function and that has almost same signature as mocked trait.
 
 There are few more features that our mock library should have. I'll list ones that we will discuss in this post, because they were hardest to support.
 
