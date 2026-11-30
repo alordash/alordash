@@ -166,49 +166,64 @@ we need to generate:
 2. for each function separate `foo_Args` and `bar_Args` structs;
 3. `TraitSetup` struct that's returned by `setup()` function and that has almost same signature as mocked trait.
 
+
+
+# TODO
+
 There are few more features that our mock library should have. I'll list ones that we will discuss in this post, because they were hardest to support.
 
 1. Specify behavior for each set of arguments.  
    Example:
 
-```rust
-#[mock]
-fn work(v: i32) -> i32 { v + 1 }
+   ```rust
+   #[mock]
+   fn work(v: i32) -> i32 { v + 1 }
 
-// Arrange
-work::setup(1).returns(10)    // `work` should return 10 when called with 1
-     .setup(2).returns(20);   // and 20 when called with 2
-```
+   // Arrange
+   work::setup(1).returns(10)    // `work` should return 10 when called with 1
+        .setup(2).returns(20);   // and 20 when called with 2
+   ```
 
 2. Flexible arguments matching.  
    Example:
 
-```rust
-work::setup(Arg::is(|x| x > 10)).returns(100) // work should return 100 for all arguments bigger than 100
-     .setup(Arg::not_eq(5)).returns(15)       // and 15 for all arguments not equal to 5
-```
+   ```rust
+   work::setup(Arg::is(|x| x > 10)).returns(100) // work should return 100 for all arguments bigger than 100
+        .setup(Arg::not_eq(5)).returns(15)       // and 15 for all arguments not equal to 5
+   ```
 
 3. Support reference arguments.
    Example:
 
-```rust
-#[mock]
-fn work(v: &i32) -> i32 { *v + 1 }
+   ```rust
+   #[mock]
+   fn work(v: &i32) -> i32 { *v + 1 }
 
-// Arrange
-let v = 1;
-work::setup(Arg::ref_eq(&v)).returns(20); // work should return 20 for all references that point to `v`
+   // Arrange
+   let v = 1;
+   work::setup(Arg::ref_eq(&v)).returns(20); // work should return 20 for all references that point to `v`
 
-let error = work(&1); // expected `&v` reference, found some other reference
-```
+   let error = work(&1); // expected `&v` reference, found some other reference
+   ```
 
 4. Generics.
    Example:
 
-```rust
-fn work<T: ToString>(v: T) -> String { v.to_string() }
+   ```rust
+   fn work<T: ToString>(v: T) -> String { v.to_string() }
 
-// Arrange
-work::setup::<i32>(10  ).returns("ten".to_owned())                // ability to specify behavior for each
-     .setup::<f32>(10.0).returns("ten with a dot".to_owned());    // set of generic arguments separately
-```
+   // Arrange
+   work::setup::<i32>(10  ).returns("ten".to_owned())                // ability to specify behavior for each
+        .setup::<f32>(10.0).returns("ten with a dot".to_owned());    // set of generic arguments separately
+   ```
+
+5. Meaningful error messages.
+   Example:
+   ```rust
+   // Arrange
+   work::setup(1).returns(10)
+        .setup(2).returns(20);
+
+   // Act
+   work(3);    // should panic while specifying that it expected either 1 or 2
+   ```
