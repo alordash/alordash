@@ -2,27 +2,27 @@
 
 Recently I published [`automock`](https://crates.io/crates/automock) - crate for creating mocks in Rust, and today I want to tell how I made it. This is not an attempt to advertise its usage (if anything, the less people use it the less time I will need to spend on its maintenance :P), I just thought that some problems that I encountered and their solutions might be interesting enough to share.
 
-Here's an example of how it can be used to give you sense of what we will attempt to create. Mockable code:
+Here's an example of how it can be used to give you sense of what we will attempt to create. Here's some mockable contract:
 
 ```rust
 #[mock]
 trait Worker {
-    fn work(&self, v: i32) -> i32;
+    fn work(&self, v: i32) -> f32;
 }
 
-fn use_worker(worker: &Worker, v: i32) -> i32 {
-    worker.work(v) + 1
+fn use_worker(worker: &Worker, v: i32) -> f32 {
+    worker.work(v) + 1.0
 }
 ```
 
-And its usage in tests
+and its usage in tests:
 
 ```rust
 // Arrange
 let mut worker = WorkerMock::new();
 worker.setup()
-    .work(1).returns(10)    // when called as `worker.work(1)` it will return 10
-    .work(2).returns(20);   // when called as `worker.work(2)` it will return 20
+    .work(1).returns(10.0)  // when called as `worker.work(1)` it will return 10.0
+    .work(2).returns(20.0); // when called as `worker.work(2)` it will return 20.0
 
 // Act
 let first  = use_worker(&worker, 1);
@@ -34,6 +34,8 @@ assert_eq!(second, 20 + 1);
 worker.verify_calls(); // verify that `Worker.work` was called
 ```
 
+Although `automock` is capable of mocking traits, structures and static associated or standalone functions, in this post I will mostly focus on traits mocking and tell about few nuances that arise when you try to mock structure or static function.
+
 ## Table of Contents
 
 ## How to mock something in Rust
@@ -41,8 +43,8 @@ worker.verify_calls(); // verify that `Worker.work` was called
 Various languages use differnet methods to mock logic code. In C# or Java libraries use dynamic proxy generation, that allows you to create implementation of contract and its instance completely through code. If it worked in Rust, it would've looked something like this (assuming same `Worker` trait example):
 
 ```rust
-fn use_worker(worker: &Worker) -> i32 {
-  return worker.work() + 1;
+fn use_worker(worker: &Worker) -> f32 {
+  return worker.work() + 1.0;
 }
 
 // Arrange
@@ -62,22 +64,22 @@ JavaScript and Python go other the other way - due to their duck-typing nature, 
 ```rust
 struct WorkerImpl;  // some real `Worker` implementation
 impl Worker for WorkerImpl {
-    fn work(&self) -> i32 {
-        return 2;
+    fn work(&self) -> f32 {
+        return 2.0;
     }
 }
 
 // Arrange
 let mut worker = WorkerImpl::new();
 worker.work = |&self| { // "mock" function
-    return 42;
+    return 42.0;
 };
 
 // Act
 let result = use_worker(&worker);
 
 // Assert
-assert_eq!(result, 42 + 1);
+assert_eq!(result, 42.0 + 1.0);
 ```
 
 Both these approaches rely on managed runtime. C#/Java use it to dynamically create proxy classes - temporary mock implementations of some contract. JavaScript/Python use it to simply replace references to functions. But since Rust doesn't have any kind of runtime, we will need to use different approach - compile-time code substitution.
@@ -88,7 +90,7 @@ The idea is simple - we will use slightly different code when we compile our cod
 // mockable `Worker` implementation that exists only in test code
 #[cfg(test)]
 struct WorkerMock {
-    pub return_value: i32,
+    pub return_value: f32,
     pub was_called: bool
 }
 #[cfg(test)]
@@ -102,7 +104,7 @@ impl WorkerMock {
 }
 #[cfg(test)]
 impl Worker for WorkerMock {
-    fn work(&self) -> i32 {
+    fn work(&self) -> f32 {
         self.was_called = true;
         return self.return_value;
     }
@@ -110,13 +112,13 @@ impl Worker for WorkerMock {
 
 // Arrange
 let mut worker = WorkerMock::new();
-worker.return_value = 42;
+worker.return_value = 42.0;
 
 // Act
 let result = use_worker(&worker);
 
 // Assert
-assert_eq!(result, 42 + 1);
+assert_eq!(result, 42.0 + 1.0);
 assert!(worker.was_called);
 ```
 
@@ -126,13 +128,13 @@ Best way to generate this boilerplate is using [procedural macros](https://doc.r
 
 Now, let's talk about what it should look like from user's perspective.
 
-## API Design
+## API
 
-I want mocks creation to be as simple and uninvasive as possible. User must apply minimal changes to source code in order to make it mockable. This is why we will aim to use only single `#[mock]` procedural macro attribute that makes everything it applies to (struct, trait, `impl` block, function) mockable, like this:
+I wanted mocks creation to be as simple and uninvasive as possible. User must apply minimal changes to source code in order to make it mockable. This is why we will aim to use only single `#[mock]` procedural macro attribute that makes everything it applies to (struct, trait, `impl` block, function) mockable, like this:
 
 ```rust
 #[mock] // creates `WorkerMock`
-trait Worker { fn work(&self, v: i32) -> i32; }
+trait Worker { fn work(&self, v: i32) -> f32; }
 ```
 
 To control mock's behavior I propose following syntax:
@@ -145,11 +147,92 @@ worker.setup()  // separate function to separate `worker.work()` and `worker.set
 
 Basically we call `setup` function once and it returns some special type that allows us to configure our mock in a fluent-API style.
 
-Now let's discuss the generated code.
+Now let's talk how all of it must work under the hood.
+
+## Mock's Infrastructure
+
+Mock object must implement trait that it mocks. Inside trait's methods we should check match argument values with predefined return values. This is done by `arguments -> return value` map, which I will call `FnConfig`. We must store it for each mock's method separately. This gives us three-layer map `function name -> arguments -> return value`, which roughly looks something like this:
+
+```rust
+impl Worker for WorkerMock {
+    fn work(&self, v: i32) -> f32 {
+        let return_value = self.mock_data["work"][v];   // mock_data["work"][v] -> FnConfig[v] -> return_value
+        return return_value;
+    }
+}
+```
+
+Behavior is configured via `setup()` function. For `worker.work(...)` to be different from `worker.setup().work(...)` we need to create special `WorkerSetup` struct and return it by `setup()`:
+
+```rust
+let mut worker: WorkerMock = WorkerMock::new();
+let mut worker_setup: WorkerSetup = worker.setup();
+worker_setup.work(1).returns(2);
+```
+
+This `WorkerSetup` must edit same `mock_data` that is used by our `WorkerMock` instance. To share `mock_data` we can store it in reference counted pointer [`Rc`](https://doc.rust-lang.org/std/rc/struct.Rc.html), then creation of setup struct becomes very simple:
+
+```rust
+struct WorkerMock  { mock_data: Rc<MockData> }  // these two structs have literally same shape,
+struct WorkerSetup { mock_data: Rc<MockData> }  // we separate them only for cleaner semantics
+impl WorkerMock {
+    pub fn setup(&self) -> WorkerSetup {
+        WorkerSetup {
+            mock_data: self.mock_data.clone()
+        }
+    }
+}
+```
+
+All together it gives us following data structure:
+
+```mermaid
+flowchart LR
+    subgraph WorkerMock
+        mock_data
+    end
+    subgraph WorkerSetup
+      setup_mock_data["mock_data"]
+    end
+    subgraph MockData
+        fn_configs["fn_configs: Map#lt;FnName,#nbsp;FnConfig#gt;"]
+    end
+    subgraph FnConfig
+      return_values["Map#lt;Arguments,#nbsp;ReturnValue#gt;"]
+    end
+    mock_data --> |Rc| MockData
+    setup_mock_data --> |Rc| MockData
+    fn_configs --> FnConfig
+```
+
+We also need to store information about performed calls to show meaningful error messages, for example when we receive unexpected call:
+
+```rust
+// Arrange
+let mut worker = WorkerMock::new();
+worker.setup().work(1).returns(2);
+
+// Act
+worker.work(2); // error! did not expect to receive `1` as argument
+```
+
+or when we expected mock to be called some way, but for some reason it wasn't:
+
+```rust
+// Arrange
+let mut worker = WorkerMock::new();
+worker.setup().work(1).returns(2)
+              .work(2).returns(3);
+
+// Act
+work(1);
+
+// Assert
+work.verify_calls();    // error! mock should've been also called as `work.work(2)`,
+                        // but only `work.work(1)` was received
+```
 
 ## Generated Code
-
-### Mock `struct`
 
 Given some trait
 
@@ -166,7 +249,23 @@ we need to generate:
 2. for each function separate `foo_Args` and `bar_Args` structs;
 3. `TraitSetup` struct that's returned by `setup()` function and that has almost same signature as mocked trait.
 
+### 1. `TraitMock` struct
 
+It is used to store mock data.
+
+Here's what it will roughly look like:
+
+```rust
+// 1.
+struct TraitMock {
+    mock_data: MockData // core struct that we will reuse when mocking anything
+}
+
+// 2.
+struct foo_Args {
+
+}
+```
 
 # TODO
 
@@ -227,3 +326,9 @@ There are few more features that our mock library should have. I'll list ones th
    // Act
    work(3);    // should panic while specifying that it expected either 1 or 2
    ```
+
+# NUANCES
+
+1. `mock.verify_calls()` instead of doing it inside mock's Drop. This is needed to support mocking of functions that consume mock object (like `fn work(self)`).
+2. `mock_data` map becomes four layered instead of three layers due to generics. Before: `fn name -> arguments -> return_value`, after: `fn name -> generics -> arguments -> return value`.
+3. References break lifetime guarantees because `automock` assumes that everything inside `#[test]` methods has `static` lifetime because we assume that each test method represents some `main` function and since these tests are unit, nothing from one test should be used by any other test.
