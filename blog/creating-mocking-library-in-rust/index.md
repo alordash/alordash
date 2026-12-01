@@ -184,27 +184,6 @@ impl WorkerMock {
 }
 ```
 
-All together it gives us following data structure:
-
-```mermaid
-flowchart LR
-    subgraph WorkerMock
-        mock_data
-    end
-    subgraph WorkerSetup
-      setup_mock_data["mock_data"]
-    end
-    subgraph MockData
-        fn_configs["fn_configs: Map#lt;FnName,#nbsp;FnConfig#gt;"]
-    end
-    subgraph FnConfig
-      return_values["Map#lt;Arguments,#nbsp;ReturnValue#gt;"]
-    end
-    mock_data --> |Rc| MockData
-    setup_mock_data --> |Rc| MockData
-    fn_configs --> FnConfig
-```
-
 We also need to store information about performed calls to show meaningful error messages, for example when we receive unexpected call:
 
 ```rust
@@ -230,6 +209,31 @@ work(1);
 // Assert
 work.verify_calls();    // error! mock should've been also called as `work.work(2)`,
                         // but only `work.work(1)` was received
+```
+
+This can be done by adding some `calls_descriptions: Vec<String>` field to `FnConfig`.
+
+All together it gives us following data structure:
+
+```mermaid
+flowchart LR
+    subgraph WorkerMock
+        mock_data
+    end
+    subgraph WorkerSetup
+      setup_mock_data["mock_data"]
+    end
+    subgraph MockData
+        fn_configs["fn_configs: Map#lt;FnName,#nbsp;FnConfig#gt;"]
+    end
+    subgraph FnConfig
+      direction LR
+      return_values["return_values: Map#lt;Arguments,#nbsp;ReturnValue#gt;"]
+      calls_descriptions["calls_descriptions: Vec#lt;String#gt;"]
+    end
+    mock_data --> |Rc| MockData
+    setup_mock_data --> |Rc| MockData
+    fn_configs --> FnConfig
 ```
 
 ## Generated Code

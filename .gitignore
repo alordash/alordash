@@ -18,6 +18,7 @@
 
 !blog/
 !blog/blog.ts
+!blog/mermaid.ts
 !blog/marked.d.ts
 
 !blog/creating-mocking-library-in-rust/
