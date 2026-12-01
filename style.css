@@ -124,6 +124,14 @@ pre {
     border-radius: 6px;
 }
 
+pre.mermaid {
+    width: min(1280px, calc(100vw - 40px));
+    box-sizing: border-box;
+    margin-left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
+}
+
 code {
     font-family: ui-monospace, monospace;
 }

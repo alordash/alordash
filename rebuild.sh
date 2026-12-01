@@ -23,6 +23,10 @@ mkdir -p dist
 cp index.html style.css dist/
 cp -R blog dist/
 
+mkdir -p dist/mermaid/chunks/mermaid.esm.min
+cp node_modules/mermaid/dist/mermaid.esm.min.mjs dist/mermaid/
+cp node_modules/mermaid/dist/chunks/mermaid.esm.min/*.mjs dist/mermaid/chunks/mermaid.esm.min/
+
 npm run build:ts
 
 node dist/scripts/build-posts.js

@@ -18,13 +18,17 @@
 
 !blog/
 !blog/blog.ts
+!blog/mermaid.ts
 !blog/marked.d.ts
 
-!blog/hotreload-in-rust/
-!blog/hotreload-in-rust/**
+!blog/creating-mocking-library-in-rust/
+!blog/creating-mocking-library-in-rust/**
 
 !blog/why-mock/
 !blog/why-mock/**
+
+!blog/hotreload-in-rust/
+!blog/hotreload-in-rust/**
 
 !scripts/
 !scripts/build-posts.ts
