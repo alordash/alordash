@@ -7,11 +7,11 @@ Here's an example of how it can be used to give you sense of what we will attemp
 ```rust
 #[mock] // the magic
 trait Worker {
-    fn work(&self, v: i32) -> f32;
+    fn work(&self, v: i32) -> i32;
 }
 
-fn use_worker(worker: &Worker, v: i32) -> f32 {
-    worker.work(v) + 1.0
+fn use_worker(worker: &Worker, v: i32) -> i32 {
+    worker.work(v) + 1
 }
 ```
 
@@ -21,8 +21,8 @@ and its usage in tests:
 // Arrange
 let mut worker = WorkerMock::new();
 worker.setup()
-    .work(1).returns(10.0)  // when called as `worker.work(1)` it will return 10.0
-    .work(2).returns(20.0); // when called as `worker.work(2)` it will return 20.0
+    .work(1).returns(10)  // when called as `worker.work(1)` it will return 10
+    .work(2).returns(20); // when called as `worker.work(2)` it will return 20
 
 // Act
 let first  = use_worker(&worker, 1);
@@ -43,13 +43,13 @@ Although `automock` is capable of mocking traits, structures and static associat
 Various languages use differnet methods to mock logic code. In C# or Java libraries use dynamic proxy generation, that allows you to create implementation of contract and its instance completely through code. If it worked in Rust, it would've looked something like this (assuming same `Worker` trait example):
 
 ```rust
-fn use_worker(worker: &Worker, v: i32) -> f32 {
-  return worker.work(v) + 1.0;
+fn use_worker(worker: &Worker, v: i32) -> i32 {
+  return worker.work(v) + 1;
 }
 
 // Arrange
 let worker = Substitute.For<Worker>();  // one of impossible parts - you cannot
-worker.setup().work(1).returns(10.0);      // pass trait as generic argument
+worker.setup().work(1).returns(10);      // pass trait as generic argument
 
 // Act
 let result = use_worker(&worker);
@@ -64,15 +64,15 @@ JavaScript and Python go other the other way - due to their duck-typing nature, 
 ```rust
 struct WorkerImpl;  // some real `Worker` implementation
 impl Worker for WorkerImpl {
-    fn work(&self, v: i32) -> f32 {
-        return 0.0;
+    fn work(&self, v: i32) -> i32 {
+        return 0;
     }
 }
 
 // Arrange
 let mut worker = WorkerImpl::new();
 worker.work = |&self, v| { // "mock" function
-    return 10.0;
+    return 10;
 };
 
 // Act
@@ -90,7 +90,7 @@ The idea is simple - we will use slightly different code when we compile our cod
 // mockable `Worker` implementation that exists only in test code
 #[cfg(test)]
 struct WorkerMock {
-    pub return_value: f32,
+    pub return_value: i32,
     pub was_called: bool
 }
 #[cfg(test)]
@@ -104,7 +104,7 @@ impl WorkerMock {
 }
 #[cfg(test)]
 impl Worker for WorkerMock {
-    fn work(&self) -> f32 {
+    fn work(&self) -> i32 {
         self.was_called = true;
         return self.return_value;
     }
@@ -112,7 +112,7 @@ impl Worker for WorkerMock {
 
 // Arrange
 let mut worker = WorkerMock::new();
-worker.return_value = 42.0;
+worker.return_value = 42;
 
 // Act
 let result = use_worker(&worker);
@@ -134,7 +134,7 @@ I wanted mocks creation to be as simple and uninvasive as possible. User must ap
 
 ```rust
 #[mock] // creates `WorkerMock`
-trait Worker { fn work(&self, v: i32) -> f32; }
+trait Worker { fn work(&self, v: i32) -> i32; }
 ```
 
 To control mock's behavior I propose following syntax:
@@ -155,7 +155,7 @@ Mock object must implement trait that it mocks. Inside trait's methods we should
 
 ```rust
 impl Worker for WorkerMock {
-    fn work(&self, v: i32) -> f32 {
+    fn work(&self, v: i32) -> i32 {
         let return_value = self.mock_data["work"][v];   // mock_data["work"][v] -> FnConfig[v] -> return_value
         return return_value;
     }
@@ -283,8 +283,8 @@ There are few more features that our mock library should have. I'll list ones th
    fn work(v: i32) -> i32 { v + 1 }
 
    // Arrange
-   work::setup(1).returns(10)    // `work` should return 10 when called with 1
-        .setup(2).returns(20);   // and 20 when called with 2
+   work::setup(1).returns(10)   // `work` should return 10 when called with 1
+        .setup(2).returns(20);  // and 20 when called with 2
    ```
 
 2. Flexible arguments matching.  
@@ -316,8 +316,8 @@ There are few more features that our mock library should have. I'll list ones th
    fn work<T: ToString>(v: T) -> String { v.to_string() }
 
    // Arrange
-   work::setup::<i32>(10  ).returns("ten".to_owned())                // ability to specify behavior for each
-        .setup::<f32>(10.0).returns("ten with a dot".to_owned());    // set of generic arguments separately
+   work::setup::<i32>(10  ).returns("ten".to_owned())               // ability to specify behavior for each
+        .setup::<f32>(10.0).returns("ten with a dot".to_owned());   // set of generic arguments separately
    ```
 
 5. Meaningful error messages.
@@ -328,7 +328,7 @@ There are few more features that our mock library should have. I'll list ones th
         .setup(2).returns(20);
 
    // Act
-   work(3);    // should panic while specifying that it expected either 1 or 2
+   work(3); // should panic while specifying that it expected either 1 or 2
    ```
 
 # NUANCES
