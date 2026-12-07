@@ -5,7 +5,7 @@ Recently I published [`automock`](https://crates.io/crates/automock) - crate for
 Here's an example of how it can be used to give you sense of what we will attempt to create. Here's some mockable contract:
 
 ```rust
-#[mock]
+#[mock] // the magic
 trait Worker {
     fn work(&self, v: i32) -> f32;
 }
@@ -34,7 +34,7 @@ assert_eq!(second, 20 + 1);
 worker.verify_calls(); // verify that `Worker.work` was called
 ```
 
-Although `automock` is capable of mocking traits, structures and static associated or standalone functions, in this post I will mostly focus on traits mocking and tell about few nuances that arise when you try to mock structure or static function.
+Although `automock` is capable of mocking traits, structures and static associated or standalone functions, in this post I will mostly focus on traits mocking and tell about few nuances that arise when you try to mock a structure or static function.
 
 ## Table of Contents
 
@@ -43,20 +43,20 @@ Although `automock` is capable of mocking traits, structures and static associat
 Various languages use differnet methods to mock logic code. In C# or Java libraries use dynamic proxy generation, that allows you to create implementation of contract and its instance completely through code. If it worked in Rust, it would've looked something like this (assuming same `Worker` trait example):
 
 ```rust
-fn use_worker(worker: &Worker) -> f32 {
-  return worker.work() + 1.0;
+fn use_worker(worker: &Worker, v: i32) -> f32 {
+  return worker.work(v) + 1.0;
 }
 
 // Arrange
 let worker = Substitute.For<Worker>();  // one of impossible parts - you cannot
-worker.setup().work().returns(42);      // pass trait as generic argument
+worker.setup().work(1).returns(10.0);      // pass trait as generic argument
 
 // Act
 let result = use_worker(&worker);
 
 // Assert
-assert_eq!(result, 42 + 1);
-worker.received().work(1.time());
+assert_eq!(result, 10 + 1);
+worker.received().work(1, 1.time());
 ```
 
 JavaScript and Python go other the other way - due to their duck-typing nature, they can just replace functions on objects like they're just fields. If it worker in Rust, it would've looked something like this:
@@ -64,22 +64,22 @@ JavaScript and Python go other the other way - due to their duck-typing nature, 
 ```rust
 struct WorkerImpl;  // some real `Worker` implementation
 impl Worker for WorkerImpl {
-    fn work(&self) -> f32 {
-        return 2.0;
+    fn work(&self, v: i32) -> f32 {
+        return 0.0;
     }
 }
 
 // Arrange
 let mut worker = WorkerImpl::new();
-worker.work = |&self| { // "mock" function
-    return 42.0;
+worker.work = |&self, v| { // "mock" function
+    return 10.0;
 };
 
 // Act
-let result = use_worker(&worker);
+let result = use_worker(&worker, 1);
 
 // Assert
-assert_eq!(result, 42.0 + 1.0);
+assert_eq!(result, 10 + 1);
 ```
 
 Both these approaches rely on managed runtime. C#/Java use it to dynamically create proxy classes - temporary mock implementations of some contract. JavaScript/Python use it to simply replace references to functions. But since Rust doesn't have any kind of runtime, we will need to use different approach - compile-time code substitution.
@@ -118,7 +118,7 @@ worker.return_value = 42.0;
 let result = use_worker(&worker);
 
 // Assert
-assert_eq!(result, 42.0 + 1.0);
+assert_eq!(result, 42 + 1);
 assert!(worker.was_called);
 ```
 
@@ -195,13 +195,13 @@ worker.setup().work(1).returns(2);
 worker.work(2); // error! did not expect to receive `1` as argument
 ```
 
-or when we expected mock to be called some way, but for some reason it wasn't:
+or when we expected mock to be called in some way that wasn't actually peformed:
 
 ```rust
 // Arrange
 let mut worker = WorkerMock::new();
-worker.setup().work(1).returns(2)
-              .work(2).returns(3);
+worker.setup().work(1).returns(10)
+              .work(2).returns(20);
 
 // Act
 work(1);
