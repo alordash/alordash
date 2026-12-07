@@ -213,7 +213,7 @@ work.verify_calls();    // error! mock should've been also called as `work.work(
 
 This can be done by adding some `calls_descriptions: Vec<String>` field to `FnConfig`.
 
-All together it gives us following data structure:
+All together it gives us following mock data structure:
 
 ```mermaid
 flowchart LR
@@ -235,6 +235,8 @@ flowchart LR
     setup_mock_data --> |Rc| MockData
     fn_configs --> FnConfig
 ```
+
+TODO: show how mock of `Worker` trait will look according to this data structure
 
 ## Generated Code
 
