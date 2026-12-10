@@ -156,11 +156,16 @@ Mock object must implement trait that it mocks. Inside trait's methods we should
 ```rust
 impl Worker for WorkerMock {
     fn work(&self, v: i32) -> i32 {
-        let return_value = self.mock_data["work"][v];   // mock_data["work"][v] -> FnConfig[v] -> return_value
+        let mut s = DefaultHasher::new();
+        v.hash(&mut s);
+        let args_hash = s.finish();
+        let return_value = self.mock_data["work"][args_hash];   // mock_data["work"][v] -> FnConfig[v] -> return_value
         return return_value;
     }
 }
 ```
+
+Each argument contributes to `args_hash`. If `work` had also v2 and v3 args, then we would simply add them to hash as well: `v2.hash(&mut s)` and `v3.hash(&mut s)`. Of course this approach is not the best - it requires all arguments to implement `Hash` and does not allow to use custom predicates to match arguments, but for now it is enough, we will improve it later. TODO - write about flexible args checking and how to achieve it
 
 Behavior is configured via `setup()` function. For `worker.work(...)` to be different from `worker.setup().work(...)` we need to create special `WorkerSetup` struct and return it by `setup()`:
 
@@ -236,7 +241,125 @@ flowchart LR
     fn_configs --> FnConfig
 ```
 
-TODO: show how mock of `Worker` trait will look according to this data structure
+To map function arguments to concrete return values we can
+
+According to it, our `Worker`'s mock will produce following syntax:
+
+```rust
+struct WorkerMock  { mock_data: Rc<MockData> }
+struct WorkerSetup { mock_data: Rc<MockData> }
+impl WorkerMock {
+    pub fn new() -> Self { Self { mock_data: Rc::new(Default::default()) } }
+    pub fn setup(&self) -> WorkerSetup {
+        WorkerSetup {
+            mock_data: self.mock_data.clone()
+        }
+    }
+}
+```
+
+while the `MockData` and `FnConfig` will be global structures used by all mocks:
+
+```rust
+#[derive(Default)]
+struct MockData {
+    map: HashMap<&'static str, FnConfig>
+}
+
+struct FnConfig {
+    return_values: HashMap<u64, ReturnValue>,   // oops - what is `ReturnValue`?
+    calls_descriptions: Vec<String>
+}
+```
+
+And here we stumble on first major problem - what is `ReturnValue`? I mean, for `work` it is obvious - it is `i32`, but how can we tell `FnConfig` that it should store `i32`s?
+
+One solution is to use generics:
+
+```rust
+struct FnConfig<TReturnValue> {
+    return_values: HashMap<u64, TReturnValue>,
+    // ...
+}
+```
+
+At first it may seem like generics where created exactly for such cases and this is sound and rational solution, but it introduces one new major problem - `MockData` must also specify `TReturnValue` now:
+
+```rust
+struct MockData<TReturnValue> {
+    map: HashMap:<&'static str, FnConfig<TReturnValue>>
+}
+```
+
+and worse - even `WorkerMock`'s fields must also specify it:
+
+```rust
+struct WorkerMock {
+    mock_data: Rc<MockData<i32>>
+}
+```
+
+which means that each `Worker`'s method must have its own `mock_data` field with corresponding return value. Here's what it would look like if `Worker` also had some `fn rest(&self) -> String` method:
+
+```rust
+struct WorkerMock {
+    work_data: Rc<MockData<i32>>,
+    rest_data: Rc<MockData<String>>
+}
+```
+
+At first glance it doesn't seem so horrible - just extra line, what fuss does it mean for code generator, right? But this approach fails when we introduce the very solution that we used for previous problem - generics. Consider following example:
+
+```rust
+#[mock]
+trait Trait {
+    fn generic<T>(&self, t: T) -> T;
+}
+```
+
+and here's how `Trait`'s mock will look:
+
+```rust
+struct TraitMock {
+    generic_data: Rc<MockData<T>>   // error - what is `T` in this context?
+}
+```
+
+That's the crucial downside of storing generics in `FnConfig` - if mocked method contains generics, they will have to be put in mock object as well:
+
+```rust
+struct TraitMock<T> {
+    generic_data: Rc<MockData<T>>   // use `T` from struct's definition
+}
+```
+
+And this is terrible for two reasons.
+
+1. What if there are two methods with generics that have same names? like `fn first<T>(&self, t: T)` and `fn second<T>(&self, t: T)`. We won't be able to store both `T`s in `TraitMock` without disambiguiating them somehow.
+   ```rust
+   struct TraitMock<first_T, second_T> {
+       first_data:  Rc<MockData<first_T>>,
+       second_data: Rc<MockData<second_T>>,
+   }
+   ```
+2. Mock's definition would be littered by all its methods generics. This would also mean that these methods generics will be defined upon mock creation and won't be able to use different types after that.
+   ```rust
+   let trait_ref: &dyn Trait = todo!();
+   trait_ref.generic(1);        // OK
+   trait_ref.generic("str");    // OK
+
+   let trait_mock = TraitMock::<i32>::new();
+   trait_mock.generic(1);       // OK
+   trait_mock.generic("str");   // Error: expected `i32`
+   ```
+   This discloses another problem - how to tell that `T` in `TraitMock` is the same as `T` in `Trait::first`?
+   ```rust
+   impl<T> Trait for TraitMock<T> {
+       fn generic<T>(&self, t: T) -> T; // Error: duplicate `T` definition
+   }
+   ```
+
+TODO: better solution: boxing return values + downcasting
 
 ## Generated Code
 
