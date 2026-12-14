@@ -165,7 +165,7 @@ impl Worker for WorkerMock {
 }
 ```
 
-Each argument contributes to `args_hash`. If `work` had also v2 and v3 args, then we would simply add them to hash as well: `v2.hash(&mut s)` and `v3.hash(&mut s)`. Of course this approach is not the best - it requires all arguments to implement `Hash` and does not allow to use custom predicates to match arguments, but for now it is enough, we will improve it later. TODO - write about flexible args checking and how to achieve it
+Each argument contributes to `args_hash`. If `work` had also v2 and v3 args, then we would simply add them to hash as well: `v2.hash(&mut s)` and `v3.hash(&mut s)`. Of course this approach is not the best - it requires all arguments to implement `Hash` and does not allow to use custom predicates to match arguments, but for now it is enough, we will improve it later.
 
 Behavior is configured via `setup()` function. For `worker.work(...)` to be different from `worker.setup().work(...)` we need to create special `WorkerSetup` struct and return it by `setup()`:
 
@@ -241,8 +241,6 @@ flowchart LR
     fn_configs --> FnConfig
 ```
 
-To map function arguments to concrete return values we can
-
 According to it, our `Worker`'s mock will produce following syntax:
 
 ```rust
@@ -274,7 +272,7 @@ struct FnConfig {
 
 And here we stumble on first major problem - what is `ReturnValue`? I mean, for `work` it is obvious - it is `i32`, but how can we tell `FnConfig` that it should store `i32`s?
 
-One solution is to use generics:
+One solution is to use generics and store return value type in `FnConfig`:
 
 ```rust
 struct FnConfig<TReturnValue> {
@@ -283,7 +281,7 @@ struct FnConfig<TReturnValue> {
 }
 ```
 
-At first it may seem like generics where created exactly for such cases and this is sound and rational solution, but it introduces one new major problem - `MockData` must also specify `TReturnValue` now:
+At first it may seem like generics where created exactly for such cases and this is sound and rational solution, but it introduces one new problem - `MockData` must also specify `TReturnValue` now:
 
 ```rust
 struct MockData<TReturnValue> {
@@ -308,7 +306,7 @@ struct WorkerMock {
 }
 ```
 
-At first glance it doesn't seem so horrible - just extra line, what fuss does it mean for code generator, right? But this approach fails when we introduce the very solution that we used for previous problem - generics. Consider following example:
+At first glance it may not seem so horrible - just extra line, piece of cake for code generator, right? But this approach fails when we introduce the very technique that we used in the solution - generics. Consider following example:
 
 ```rust
 #[mock]
@@ -333,9 +331,9 @@ struct TraitMock<T> {
 }
 ```
 
-And this is terrible for two reasons.
+This leads to two big problems.
 
-1. What if there are two methods with generics that have same names? like `fn first<T>(&self, t: T)` and `fn second<T>(&self, t: T)`. We won't be able to store both `T`s in `TraitMock` without disambiguiating them somehow.
+1. What if there are two methods with generics that have same names? like `fn first<T>(&self, t: T)` and `fn second<T>(&self, t: T)`. We won't be able to store both `T`s in `TraitMock` without somehow disambiguiating them.
    ```rust
    struct TraitMock<first_T, second_T> {
        first_data:  Rc<MockData<first_T>>,
@@ -359,7 +357,45 @@ And this is terrible for two reasons.
    }
    ```
 
-TODO: better solution: boxing return values + downcasting
+This means that we cannot store method's return type in its `FnConfig`'s generics. Fortunately, there is often `unsafe` solution - we can just box return value and store it as dynamic object.
+
+```rust
+trait<'a> ReturnValue {}
+impl<'a, T: 'a> ReturnValue for T {}
+struct FnConfig {
+    return_values: HashMap<u64, Box<dyn ReturnValue>>
+}
+```
+
+And then to get configured return value we just downcast box to the actual return value type:
+
+```rust
+// inside `WorkerMock.work
+let boxed_return_value: Box<dyn ReturnValue> = self.mock_data["work"].remove(args_hash);
+let return_value: Box<i32> = unsafe { core::mem::transmute(boxed_return_value) };
+return *return_value;
+```
+
+Although it uses `unsafe` to cast box to another type, this usage is safe: the `i32` in `return_value: Box<i32>` is not manually typed - code generator extracts this type from function's syntax, so it will always use correct type.
+
+### Flexible arguments matching
+
+Now let's try to support flexible arguments matching. We want ability to write mocks like this:
+
+```rust
+mock.setup()
+    .work(Arg::is(|x| x > 5)).returns(10)
+    .work(Arg::not_eq(2)    ).returns(20)
+    .work(Arg::Any          ).returns(30);
+```
+
+This setup means that when `mock` receives `work(i32) -> i32` call, it will return, in order of matching:
+1. 10 if value is bigger than 5,
+2. 20 if value is not equal to 2 (at this point values can lie only within (-♾️; 5], because other half is covered by first setup)
+3. 30 for all other values (specifically, everything within (-♾️; 2) U (2; 5])
+
+TODO: explain how to these predicates work, how to store them
+PS they are stored as `work_ArgsChecker` - generated struct that has `fn check(&self, call_check: &DynCall) -> Vec<ArgCheckResult>` which is invoked from stored `Box<dyn ArgsChecker>` in `FnConfig`
 
 ## Generated Code
 
