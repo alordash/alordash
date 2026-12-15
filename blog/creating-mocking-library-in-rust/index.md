@@ -34,7 +34,7 @@ assert_eq!(second, 20 + 1);
 worker.verify_calls(); // verify that `Worker.work` was called
 ```
 
-Although `automock` is capable of mocking traits, structures and static associated or standalone functions, in this post I will mostly focus on traits mocking and tell about few nuances that arise when you try to mock a structure or static function.
+Although `automock` is capable of mocking traits, structures and static associated or standalone functions, in this post I will mostly focus on traits mocking and tell about few nuances that arise when you try to mock a structure or static function. I also won't dive into code generation, because it is rather routinne work - in this case, as in most, you first come up with what the final result should be and then just write code-gen procedural macros that transforms source syntax into target.
 
 ## Table of Contents
 
@@ -376,61 +376,20 @@ let return_value: Box<i32> = unsafe { core::mem::transmute(boxed_return_value) }
 return *return_value;
 ```
 
-Although it uses `unsafe` to cast box to another type, this usage is safe: the `i32` in `return_value: Box<i32>` is not manually typed - code generator extracts this type from function's syntax, so it will always use correct type.
+Although it uses `unsafe` to cast box to another type, this usage is safe: the `i32` in `return_value: Box<i32>` is not manually typed - code generator extracts this type from function's syntax and writes it, so it will always use correct type.
 
-### Flexible arguments matching
+This concludes basic mocking mechanism that is capable of handling very simple mocking scenarious. However, to be useful in real Rust applications, it would still need to support:
+1. reference argument and return value types (TODO add monstrosity example),
+2. generics (TODO add monstrosity example),
+3. flexible arguments matching (TODO examples),
+4. return value factories (TODO examples),
+5. async/unsafe/other function modifiers
+6. descriptive error messages.
 
-Now let's try to support flexible arguments matching. We want ability to write mocks like this:
-
-```rust
-mock.setup()
-    .work(Arg::is(|x| x > 5)).returns(10)
-    .work(Arg::not_eq(2)    ).returns(20)
-    .work(Arg::Any          ).returns(30);
-```
-
-This setup means that when `mock` receives `work(i32) -> i32` call, it will return, in order of matching:
-1. 10 if value is bigger than 5,
-2. 20 if value is not equal to 2 (at this point values can lie only within (-♾️; 5], because other half is covered by first setup)
-3. 30 for all other values (specifically, everything within (-♾️; 2) U (2; 5])
-
-TODO: explain how to these predicates work, how to store them
-PS they are stored as `work_ArgsChecker` - generated struct that has `fn check(&self, call_check: &DynCall) -> Vec<ArgCheckResult>` which is invoked from stored `Box<dyn ArgsChecker>` in `FnConfig`
-
-## Generated Code
-
-Given some trait
-
-```rust
-trait Trait {
-    fn foo(&self, v: i32) -> i32;
-    fn bar(&self, s: &str) -> String;
-}
-```
-
-we need to generate:
-
-1. `TraitMock` struct;
-2. for each function separate `foo_Args` and `bar_Args` structs;
-3. `TraitSetup` struct that's returned by `setup()` function and that has almost same signature as mocked trait.
-
-### 1. `TraitMock` struct
-
-It is used to store mock data.
-
-Here's what it will roughly look like:
-
-```rust
-// 1.
-struct TraitMock {
-    mock_data: MockData // core struct that we will reuse when mocking anything
-}
-
-// 2.
-struct foo_Args {
-
-}
-```
+There is a also a least of features that would be nice to have:
+1. static functions mocking,
+2. call order validation,
+3. base implementation usage.
 
 # TODO
 
@@ -497,3 +456,12 @@ There are few more features that our mock library should have. I'll list ones th
 1. `mock.verify_calls()` instead of doing it inside mock's Drop. This is needed to support mocking of functions that consume mock object (like `fn work(self)`).
 2. `mock_data` map becomes four layered instead of three layers due to generics. Before: `fn name -> arguments -> return_value`, after: `fn name -> generics -> arguments -> return value`.
 3. References break lifetime guarantees because `automock` assumes that everything inside `#[test]` methods has `static` lifetime because we assume that each test method represents some `main` function and since these tests are unit, nothing from one test should be used by any other test.
+
+# NOT MENTIONED
+
+1. Flexible arguments matching: `Arg::is(|x| x > 5)`, `Arg::not_eq(2)`, etc
+2. Return value factories: `.returns_with(|x| x + 1)`, `.returns_many([1, 2, 3])`, etc
+3. References
+4. Generics
+5. async/unsafe and other fn modifiers
+6. static functions mocking
