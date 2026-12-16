@@ -1,8 +1,8 @@
 # Creating mocking library in Rust
 
-Recently I published [`automock`](https://crates.io/crates/automock) - crate for creating mocks in Rust, and today I want to tell how I made it. This is not an attempt to advertise its usage (if anything, the less people use it the less time I will need to spend on its maintenance :P), I just thought that some problems that I encountered and their solutions might be interesting enough to share.
+Recently I published [`automock`](https://crates.io/crates/automock) - crate for creating mocks in Rust, and today I want to tell how I made it. This is not an attempt to advertise it (if anything, the less people use it the less time I will need to spend on its maintenance :P), I just thought that some problems that I encountered and their solutions might be interesting enough to share.
 
-Here's an example of how it can be used to give you sense of what we will attempt to create. Here's some mockable contract:
+Here's an example of how this crate can be used to give you sense of what we will attempt to create. Here's some mockable contract:
 
 ```rust
 #[mock] // the magic
@@ -40,7 +40,11 @@ Although `automock` is capable of mocking traits, structures and static associat
 
 ## How to mock something in Rust
 
-Various languages use differnet methods to mock logic code. In C# or Java libraries use dynamic proxy generation, that allows you to create implementation of contract and its instance completely through code. If it worked in Rust, it would've looked something like this (assuming same `Worker` trait example):
+Various languages use differnet methods to mock logic code. In C# or Java libraries use dynamic proxy generation, that allows you to create implementation of contract and its instance completely through code. It works using [reflection](https://en.wikipedia.org/wiki/Reflective_programming) - mechanism that allows you to inspect and modify semantic model of code.
+
+It is different from [procedural macroses](https://doc.rust-lang.org/reference/procedural-macros.html) - they work with code's syntax, not semantics. Given some `struct SomeStruct { field: Foo }`, the semantics model can answer questions like "does `SomeStruct` implement `SomeTrait`?" or "what is the size of `SomeStruct`?", while syntax model knows only its name, name of fields and *names* of types used in fields - it has no idea what exactly `Foo` in `field: Foo` is (is it a field? an enum? type alias?). To put it short, semantics model contains information about all of crate's code, while syntax models only about a piece of code that was fed to them.
+
+If it worked in Rust, it would've looked something like this (assuming same `Worker` trait example):
 
 ```rust
 fn use_worker(worker: &Worker, v: i32) -> i32 {
@@ -59,7 +63,7 @@ assert_eq!(result, 10 + 1);
 worker.received().work(1, 1.time());
 ```
 
-JavaScript and Python go other the other way - due to their duck-typing nature, they can just replace functions on objects like they're just fields. If it worker in Rust, it would've looked something like this:
+JavaScript and Python go other the other way - due to their duck-typing nature, they can just replace functions on objects like they're just fields. If it worked in Rust, it would've looked something like this:
 
 ```rust
 struct WorkerImpl;  // some real `Worker` implementation
@@ -122,11 +126,22 @@ assert_eq!(result, 42 + 1);
 assert!(worker.was_called);
 ```
 
-As you can see, it requires quite a lot of boilerplate. And that's one of the main goals of mocking library - accurate boilerplate creation.
+As you can see, it requires quite a lot of boilerplate. Also there is no guarantee that the version written by human for tests doesn't have bugs, so ideally you would need tests for the mocks themselves, which is just nonsense. And that's one of the main goals of library for mocking - accurate boilerplate creation.
 
-Best way to generate this boilerplate is using [procedural macros](https://doc.rust-lang.org/reference/procedural-macros.html). The way it works is we give it the syntax of what we want to mock and it returns syntax of mockable version of that code. Basically, it just reads trait's definition and creates mockable, boilerplate version of it.
+Best way to generate this boilerplate is using procedural macros. The way it works is we give it the syntax of what we want to mock and it returns syntax of mockable version of that code. Basically, it just reads trait's definition and creates mockable, boilerplate version of it. This is one of simplest parts of library for mocking, you just look at some `trait Trait { fn work(&self) -> i32; }`, replace `trait` with `struct`, append `Mock` to its name so you get `TraitMock`, and then just generate `impl` block that adds body to trait's function:
 
-Now, let's talk about what it should look like from user's perspective.
+```rust
+impl Trait for TraitMock {
+    fn work(&self) {
+        self.was_called = true;
+        return self.return_value;
+    }
+}
+```
+
+All of it is usually done using [`syn`](https://docs.rs/syn) and [`proc-macro2`](https://docs.rs/proc-macro2) crates. You can check their documentation if you want to get more familiar with AST processing in Rust.
+
+Now, let's talk about what our library for mocking should look like from user's perspective.
 
 ## API
 
@@ -378,6 +393,8 @@ return *return_value;
 
 Although it uses `unsafe` to cast box to another type, this usage is safe: the `i32` in `return_value: Box<i32>` is not manually typed - code generator extracts this type from function's syntax and writes it, so it will always use correct type.
 
+## Summary
+
 This concludes basic mocking mechanism that is capable of handling very simple mocking scenarious. However, to be useful in real Rust applications, it would still need to support:
 1. reference argument and return value types (TODO add monstrosity example),
 2. generics (TODO add monstrosity example),
@@ -390,6 +407,16 @@ There is a also a least of features that would be nice to have:
 1. static functions mocking,
 2. call order validation,
 3. base implementation usage.
+
+Writing about all these points would make this post about three times longer, and I think it is already long enough, but I'm open to answer any questions about them!
+
+## Conclusion
+
+Procedural macroses are very powerful feature that can automatize generation of very complex infrastructure, such as the one required for mocking. And though infrastructure required for mocking Rust code can be created using code generation, I think implementing it with reflection would result in a more elegant solution, code generation always felt a little bit clumsy to me. The sole reason of code generation is explaining more things to compiler, but with reflection, theoretically, you can talk straight to compiler without generating intermediate code pieces.
+
+Good news is that reflection in Rust may be released in the following year! You can watch its progress [here](https://github.com/rust-lang/rust/issues/146922). I even think I will try to create `automock` v2.0.0 that uses reflection instead of code-gen.
+
+That's it for today, hope this post revealed some of mysteries of how mocking - tool that we use every day - work under the hood!
 
 # TODO
 
