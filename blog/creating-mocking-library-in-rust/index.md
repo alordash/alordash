@@ -42,7 +42,7 @@ Although `automock` is capable of mocking traits, structures and static associat
 
 Various languages use differnet methods to mock logic code. In C# or Java libraries use dynamic proxy generation, that allows you to create implementation of contract and its instance completely through code. It works using [reflection](https://en.wikipedia.org/wiki/Reflective_programming) - mechanism that allows you to inspect and modify semantic model of code.
 
-It is different from [procedural macroses](https://doc.rust-lang.org/reference/procedural-macros.html) - they work with code's syntax, not semantics. Given some `struct SomeStruct { field: Foo }`, the semantics model can answer questions like "does `SomeStruct` implement `SomeTrait`?" or "what is the size of `SomeStruct`?", while syntax model knows only its name, name of fields and *names* of types used in fields - it has no idea what exactly `Foo` in `field: Foo` is (is it a field? an enum? type alias?). To put it short, semantics model contains information about all of crate's code, while syntax models only about a piece of code that was fed to them.
+It is different from [procedural macroses](https://doc.rust-lang.org/reference/procedural-macros.html) - they work with code's syntax, not semantics. Given some `struct SomeStruct { field: Foo }`, the semantics model can answer questions like "does `SomeStruct` implement `SomeTrait`?" or "what is the size of `SomeStruct`?", while syntax model knows only its name, name of fields and _names_ of types used in fields - it has no idea what exactly `Foo` in `field: Foo` is (is it a field? an enum? type alias?). To put it short, semantics model contains information about all of crate's code, while syntax models only about a piece of code that was fed to them.
 
 If it worked in Rust, it would've looked something like this (assuming same `Worker` trait example):
 
@@ -396,17 +396,67 @@ Although it uses `unsafe` to cast box to another type, this usage is safe: the `
 ## Summary
 
 This concludes basic mocking mechanism that is capable of handling very simple mocking scenarious. However, to be useful in real Rust applications, it would still need to support:
-1. reference argument and return value types (TODO add monstrosity example),
-2. generics (TODO add monstrosity example),
-3. flexible arguments matching (TODO examples),
-4. return value factories (TODO examples),
-5. async/unsafe/other function modifiers
-6. descriptive error messages.
+
+1. Reference argument and return value types (TODO add monstrosity example).
+
+   ```rust
+     #[mock]
+     trait Worker { fn work(&self, v: &i32) -> i32; }
+     // Arrange
+     let mock = WorkerMock::new();
+     let vs = [1, 1];
+     mock.setup()
+         .work(&vs[0]).returns(10)  // comparison by reference, not by value
+         .work(&vs[1]).returns(20);
+     // Act
+     let first  = mock.work(&vs[0]);
+     let second = mock.work(&vs[1]);
+     // Assert
+     assert_eq!(first,  10);
+     assert_eq!(second, 20);
+   ```
+
+2. Generics.
+
+   ```rust
+   // this should be mockable too
+   #[mock]
+   trait Worker<T> {
+       fn work<U>(&self, u: U) -> T;
+   }
+   ```
+
+3. Flexible arguments matching.
+
+   ```rust
+   mock.setup()
+       .work(Arg::is(|x| x > 5)).returns(1)     // custom predicate
+       .work(Arg::not_eq(2)    ).returns(2)     // not equal check
+       .work(Arg::Any          ).returns(3);    // any argument passes
+   ```
+
+4. Return value factories.
+
+   ```rust
+   #[mock]
+   trait Worker { fn work(&self, v: i32) -> i32; }
+
+   // Arrange
+   let mock = WorkerMock::new();
+   mock.setup()
+       .work(1).returns(1)                  // single time return value
+       .work(2).returns_with(|x| x + 1)     // predicate factory that receives references to actual arguments
+       .work(3).returns_many([3, 4, 5]);    // set multiple single time return values in one call
+   ```
+
+5. Async/unsafe/other function modifiers.
+6. Descriptive error messages.
 
 There is a also a least of features that would be nice to have:
-1. static functions mocking,
-2. call order validation,
-3. base implementation usage.
+
+1. Static functions mocking.
+2. Call order validation.
+3. Base implementation usage.
 
 Writing about all these points would make this post about three times longer, and I think it is already long enough, but I'm open to answer any questions about them!
 
