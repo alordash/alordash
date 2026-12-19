@@ -40,7 +40,7 @@ Although `automock` is capable of mocking traits, structures and static associat
 
 ## How to mock something in Rust
 
-Different languages mock code in different ways. In C# and Java, libraries use dynamic proxy generation, which lets you create contract implementation and its instance entirely at runtime. It works using [reflection](https://en.wikipedia.org/wiki/Reflective_programming) - mechanism that allows you to inspect and modify semantic model of code.
+Different languages mock code in different ways. In C# and Java, libraries use dynamic proxy generation, which lets you create contract implementation and its instance entirely at runtime. It works using [reflection](https://en.wikipedia.org/wiki/Reflective_programming) - mechanism that allows you to inspect and modify semantic model of code, and bytecode generation at runtime.
 
 It is different from [procedural macros](https://doc.rust-lang.org/reference/procedural-macros.html) - they work with code's syntax, not semantics. Given some `struct SomeStruct { field: Foo }`, semantic model can answer questions like "does `SomeStruct` implement `SomeTrait`?" or "what is the size of `SomeStruct`?", while syntax model knows only its name, names of fields and _names_ of types used in fields - it has no idea what exactly `Foo` in `field: Foo` is (is it a struct? an enum? type alias?). In short, semantic model knows about all of crate's code, while syntax model knows only about piece of code that was fed to it.
 
@@ -63,7 +63,7 @@ assert_eq!(result, 10 + 1);
 worker.received().work(1, 1.time());
 ```
 
-JavaScript and Python go the other way - thanks to duck typing, they can replace functions on objects as if they were regular fields. If it worked in Rust, it would look something like this:
+JavaScript and Python go the other way - thanks to dynamic nature of their objects, they can replace functions on objects as if they were regular fields. If it worked in Rust, it would look something like this:
 
 ```rust
 struct WorkerImpl;  // some real `Worker` implementation
@@ -86,7 +86,7 @@ let result = use_worker(&worker, 1);
 assert_eq!(result, 10 + 1);
 ```
 
-Both these approaches rely on managed runtime. C#/Java use it to dynamically create proxy classes - temporary mock implementations of some contract. JavaScript/Python use it to simply replace references to functions. But since Rust doesn't have any kind of runtime, we will need to use different approach - compile-time code substitution.
+Both these approaches rely on managed runtime. C#/Java use it to dynamically create proxy classes - temporary mock implementations of some contract. JavaScript/Python use it to simply replace references to functions. But since Rust doesn't have managed runtime, we will need to use different approach - compile-time code substitution.
 
 The idea is simple - we compile slightly different code for tests than for everything else. It looks roughly like this:
 
@@ -109,8 +109,8 @@ impl WorkerMock {
 #[cfg(test)]
 impl Worker for WorkerMock {
     fn work(&self, _: i32) -> i32 {
-        self.was_called = true;     // actually this needs some interior mutability,
-        return self.return_value;   // because without `&mut self` it won't compile
+        self.was_called = true;     // actually this needs some interior mutability because without `&mut self` it won't compile,
+        return self.return_value;   // but this is not a big issue and irrelevant right at the moment, so we will skip it for now.
     }
 }
 
@@ -186,7 +186,7 @@ impl Worker for WorkerMock {
 }
 ```
 
-Each argument contributes to `args_hash`. If `work` also had `v2` and `v3` arguments, we would add them to hash too: `v2.hash(&mut s)` and `v3.hash(&mut s)`. Of course, this approach is not ideal - it requires all arguments to implement `Hash` and does not allow custom predicates for argument matching, but for now it is enough; we will talk about how to improve it later.
+Each argument contributes to `args_hash`. If `work` also had `v2` and `v3` arguments, we would add them to hash too: `v2.hash(&mut s)` and `v3.hash(&mut s)`. Of course, this approach is not ideal - it requires all arguments to implement `Hash`, can lead to hash collisions and does not allow custom predicates for argument matching, but for now it is enough; we will talk about how to improve it later.
 
 Behavior is configured via `setup()` function. To tell `worker.work(...)` apart from `worker.setup().work(...)`, we create special `WorkerSetup` struct and return it from `setup()`:
 
@@ -363,9 +363,9 @@ This leads to two big problems.
    ```
 2. Mock's definition would be cluttered with generic parameters of all its methods. This also means that these parameters are fixed when mock is created, so methods can't be called with other types later.
    ```rust
-   let trait_ref: &dyn Trait = todo!();
-   trait_ref.generic(1);        // OK
-   trait_ref.generic("str");    // OK
+   let impl_ref: &TraitImpl = todo!();  // some real implementation
+   impl_ref.generic(1);     // OK
+   impl_ref.generic("str"); // OK
 
    let trait_mock = TraitMock::<i32>::new();
    trait_mock.generic(1);       // OK
@@ -388,12 +388,13 @@ struct FnConfig {
 }
 ```
 
-And then to get configured return value we just downcast box to the actual return value type:
+And then to get configured return value we just cast box to actual return value type:
 
 ```rust
 // inside `WorkerMock::work`
 let boxed_return_value: Box<dyn ReturnValue> = self.mock_data["work"].remove(args_hash);
-let return_value: Box<i32> = unsafe { core::mem::transmute(boxed_return_value) };
+let raw_return_value = Box::into_raw(boxed_return_value) as *mut i32;
+let return_value: Box<i32> = unsafe { Box::from_raw(raw_return_value) };
 return *return_value;
 ```
 
@@ -470,6 +471,6 @@ Writing about all these points would make this post about three times longer, an
 
 Procedural macros are very powerful feature that can automate generation of very complex infrastructure, such as one required for mocking. And though mocking infrastructure for Rust can be built with code generation, I think reflection would give more elegant solution - code generation always felt a bit clumsy to me because exists only to explain more things to compiler, but with reflection, in theory, you can talk straight to compiler without generating intermediate code.
 
-Good news is that reflection in Rust may arrive next year! You can follow its progress [here](https://github.com/rust-lang/rust/issues/146922). I'm even thinking about making `automock` v2.0.0 that uses reflection instead of code-gen.
+Good news is that reflection in Rust is being actively worked on! You can follow its progress [here](https://github.com/rust-lang/rust/issues/146922). I'm even thinking about making `automock` v2.0.0 that relies mostly on type info provided by reflection instead of parsing source code with macros.
 
 That's it for today, hope this post showed how mocking - tool that we use every day - may work under the hood!
