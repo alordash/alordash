@@ -38,6 +38,12 @@ Although `automock` is capable of mocking traits, structures and static associat
 
 ## Table of Contents
 
+- [How to mock something in Rust](#how-to-mock-something-in-rust)
+- [API](#api)
+- [Mock's Infrastructure](#mocks-infrastructure)
+- [Summary](#summary)
+- [Conclusion](#conclusion)
+
 ## How to mock something in Rust
 
 Different languages mock code in different ways. In C# and Java, libraries use dynamic proxy generation, which lets you create contract implementation and its instance entirely at runtime. It works using [reflection](https://en.wikipedia.org/wiki/Reflective_programming) - mechanism that allows you to inspect and modify semantic model of code - and bytecode generation at runtime.
