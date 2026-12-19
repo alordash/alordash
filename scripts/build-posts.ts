@@ -11,11 +11,21 @@ marked.use(
         langPrefix: "hljs language-",
         emptyLangClass: "hljs",
         highlight(code, language) {
+            if (language === "mermaid") return code;
             const lang = hljs.getLanguage(language) ? language : "plaintext";
             return hljs.highlight(code, { language: lang }).value;
         },
     }),
 );
+
+marked.use({
+    renderer: {
+        code({ text, lang }) {
+            if (lang !== "mermaid") return false;
+            return `<pre class="mermaid">${escapeHtml(text)}</pre>\n`;
+        },
+    },
+});
 
 function slugify(html: string): string {
     return html
@@ -39,15 +49,27 @@ marked.use({
 const root = process.cwd();
 const distBlog = join(root, "dist", "blog");
 
+const mermaidImportMap = `<script type="importmap">
+            { "imports": { "mermaid": "../../mermaid/mermaid.esm.min.mjs" } }
+        </script>`;
+
+const mermaidScript = `<script type="module" src="../../blog/mermaid.js"></script>`;
+
 function renderPostTemplate(
     indexHtml: string,
     postHtml: string,
     title: string,
 ): string {
-    return indexHtml
+    let html = indexHtml
         .replace(/<title>([\s\S]*?)<\/title>/i, `<title>${title}</title>`)
         .replace(/(href|src)="\.\//g, '$1="../../')
         .replace(/<main>[\s\S]*?<\/main>/i, `<main>${postHtml}</main>`);
+    if (postHtml.includes('<pre class="mermaid">')) {
+        html = html
+            .replace("</head>", `    ${mermaidImportMap}\n    </head>`)
+            .replace("</body>", `    ${mermaidScript}\n    </body>`);
+    }
+    return html;
 }
 
 function escapeHtml(s: string): string {
