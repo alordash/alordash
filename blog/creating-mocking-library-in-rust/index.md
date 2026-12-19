@@ -40,7 +40,7 @@ Although `automock` is capable of mocking traits, structures and static associat
 
 ## How to mock something in Rust
 
-Different languages mock code in different ways. In C# and Java, libraries use dynamic proxy generation, which lets you create contract implementation and its instance entirely at runtime. It works using [reflection](https://en.wikipedia.org/wiki/Reflective_programming) - mechanism that allows you to inspect and modify semantic model of code, and bytecode generation at runtime.
+Different languages mock code in different ways. In C# and Java, libraries use dynamic proxy generation, which lets you create contract implementation and its instance entirely at runtime. It works using [reflection](https://en.wikipedia.org/wiki/Reflective_programming) - mechanism that allows you to inspect and modify semantic model of code - and bytecode generation at runtime.
 
 It is different from [procedural macros](https://doc.rust-lang.org/reference/procedural-macros.html) - they work with code's syntax, not semantics. Given some `struct SomeStruct { field: Foo }`, semantic model can answer questions like "does `SomeStruct` implement `SomeTrait`?" or "what is the size of `SomeStruct`?", while syntax model knows only its name, names of fields and _names_ of types used in fields - it has no idea what exactly `Foo` in `field: Foo` is (is it a struct? an enum? type alias?). In short, semantic model knows about all of crate's code, while syntax model knows only about piece of code that was fed to it.
 
@@ -53,7 +53,7 @@ fn use_worker(worker: &dyn Worker, v: i32) -> i32 {
 
 // Arrange
 let worker = Substitute.For<Worker>();  // one of impossible parts - you cannot
-worker.setup().work(1).returns(10);      // pass trait as generic argument
+worker.setup().work(1).returns(10);     // pass trait as generic argument
 
 // Act
 let result = use_worker(&worker, 1);
@@ -109,8 +109,8 @@ impl WorkerMock {
 #[cfg(test)]
 impl Worker for WorkerMock {
     fn work(&self, _: i32) -> i32 {
-        self.was_called = true;     // actually this needs some interior mutability because without `&mut self` it won't compile,
-        return self.return_value;   // but this is not a big issue and irrelevant right at the moment, so we will skip it for now.
+        self.was_called = true;     // actually this needs interior mutability, because without `&mut self` it won't compile,
+        return self.return_value;   // but it doesn't matter right now, so we skip it for simplicity.
     }
 }
 
@@ -381,7 +381,7 @@ This leads to two big problems.
 This means that we cannot pass method's return type to its `FnConfig` as generic parameter. Fortunately, there is, as usual, `unsafe` solution - we can box return value and store it as trait object.
 
 ```rust
-trait<'a> ReturnValue<'a> {}
+trait ReturnValue<'a> {}
 impl<'a, T: 'a> ReturnValue<'a> for T {}
 struct FnConfig {
     return_values: HashMap<u64, Box<dyn ReturnValue>>
@@ -407,20 +407,20 @@ This completes basic mocking mechanism that can handle very simple mocking scena
 1. Reference argument and return value types.
 
    ```rust
-     #[mock]
-     trait Worker { fn work(&self, v: &i32) -> i32; }
-     // Arrange
-     let mock = WorkerMock::new();
-     let vs = [1, 1];
-     mock.setup()
-         .work(&vs[0]).returns(10)  // comparison by reference, not by value
-         .work(&vs[1]).returns(20);
-     // Act
-     let first  = mock.work(&vs[0]);
-     let second = mock.work(&vs[1]);
-     // Assert
-     assert_eq!(first,  10);
-     assert_eq!(second, 20);
+   #[mock]
+   trait Worker { fn work(&self, v: &i32) -> i32; }
+   // Arrange
+   let mock = WorkerMock::new();
+   let vs = [1, 1];
+   mock.setup()
+       .work(&vs[0]).returns(10)  // comparison by reference, not by value
+       .work(&vs[1]).returns(20);
+   // Act
+   let first  = mock.work(&vs[0]);
+   let second = mock.work(&vs[1]);
+   // Assert
+   assert_eq!(first,  10);
+   assert_eq!(second, 20);
    ```
 
 2. Generics.
@@ -469,7 +469,7 @@ Writing about all these points would make this post about three times longer, an
 
 ## Conclusion
 
-Procedural macros are very powerful feature that can automate generation of very complex infrastructure, such as one required for mocking. And though mocking infrastructure for Rust can be built with code generation, I think reflection would give more elegant solution - code generation always felt a bit clumsy to me because exists only to explain more things to compiler, but with reflection, in theory, you can talk straight to compiler without generating intermediate code.
+Procedural macros are very powerful feature that can automate generation of very complex infrastructure, such as one required for mocking. And though mocking infrastructure for Rust can be built with code generation, I think reflection would give more elegant solution - code generation always felt a bit clumsy to me, because it exists only to explain more things to compiler, while with reflection, in theory, you can talk straight to compiler without generating intermediate code.
 
 Good news is that reflection in Rust is being actively worked on! You can follow its progress [here](https://github.com/rust-lang/rust/issues/146922). I'm even thinking about making `automock` v2.0.0 that relies mostly on type info provided by reflection instead of parsing source code with macros.
 
