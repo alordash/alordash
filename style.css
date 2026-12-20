@@ -68,7 +68,8 @@ header .tagline {
     gap: 12px;
 }
 
-.theme-toggle {
+.theme-toggle,
+.scroll-top {
     width: 4.5em;
     padding: 2px 0;
     font: inherit;
@@ -81,9 +82,15 @@ header .tagline {
     cursor: pointer;
 }
 
-.theme-toggle:hover {
+.theme-toggle:hover,
+.scroll-top:hover {
     color: var(--fg);
     border-color: var(--fg);
+}
+
+.scroll-top {
+    width: auto;
+    padding: 2px 8px;
 }
 
 header a {
@@ -95,7 +102,9 @@ footer {
     margin-top: 48px;
     padding-top: 16px;
     border-top: 1px solid var(--border);
-    text-align: center;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
     font-size: 0.9em;
 }
 

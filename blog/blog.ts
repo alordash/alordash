@@ -32,3 +32,9 @@ themeToggle.addEventListener("click", () => {
     localStorage.setItem("theme", dark ? "dark" : "light");
     themeToggle.textContent = dark ? "Light" : "Dark";
 });
+
+const scrollTopButton = document.querySelector<HTMLButtonElement>(".scroll-top")!;
+
+scrollTopButton.addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+});
