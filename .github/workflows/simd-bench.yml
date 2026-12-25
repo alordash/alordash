@@ -1,0 +1,47 @@
+name: f32 vs i32 SIMD benchmark
+
+on:
+  pull_request:
+    paths:
+      - f32-vs-i32-simd/**
+      - .github/workflows/simd-bench.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: f32-vs-i32-simd
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4.4.0
+
+      - name: Show CPU and toolchain
+        run: |
+          lscpu
+          rustc --version
+
+      - name: Run tests
+        run: cargo test --lib --locked
+
+      - name: Build benchmark
+        run: cargo bench --bench simd_math --locked --no-run
+
+      - name: Run benchmark
+        run: cargo bench --bench simd_math --locked | tee result.txt
+
+      - name: Write summary
+        run: |
+          {
+            echo '```'
+            lscpu | grep 'Model name'
+            grep -E '^(throughput|latency)/|time: |thrpt: ' result.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
