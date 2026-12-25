@@ -32,3 +32,12 @@
 
 !scripts/
 !scripts/build-posts.ts
+
+!f32-vs-i32-simd/
+!f32-vs-i32-simd/.gitignore
+!f32-vs-i32-simd/Cargo.toml
+!f32-vs-i32-simd/Cargo.lock
+!f32-vs-i32-simd/src/
+!f32-vs-i32-simd/src/**
+!f32-vs-i32-simd/benches/
+!f32-vs-i32-simd/benches/**
