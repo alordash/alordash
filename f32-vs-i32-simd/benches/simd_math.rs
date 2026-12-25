@@ -7,17 +7,17 @@ use criterion::*;
 use f32_vs_i32_simd::*;
 
 const LANES: usize = 8;
-const VECTORS: usize = 240;
+const VECTORS: usize = 120;
 const CHAIN_STEPS: usize = 1024;
 /// Core 0 is usually busier with system work. On hybrid Intel CPUs first cores are P-cores.
 const CORE_INDEX: usize = 2;
 
 /// Fixed layout in one allocation, so 4K aliasing between buffers is same for every benchmark.
 #[repr(C)]
-struct Buffers<V> {
+struct Buffers<V, O = V> {
     left: [V; VECTORS],
     right: [V; VECTORS],
-    output: [V; VECTORS],
+    output: [O; VECTORS],
 }
 
 #[target_feature(enable = "avx2")]
@@ -44,6 +44,17 @@ fn i64_buffers() -> Box<Buffers<__m256i>> {
         left: std::array::from_fn(|index| _mm256_set1_epi64x((1 << 40) + index as i64 * 7_919)),
         right: std::array::from_fn(|index| _mm256_set1_epi64x(-(1 << 40) - index as i64 * 11)),
         output: [_mm256_setzero_si256(); VECTORS],
+    })
+}
+
+#[target_feature(enable = "avx2")]
+fn i64_pair_buffers() -> Box<Buffers<[__m256i; 2], __m256>> {
+    Box::new(Buffers {
+        left: std::array::from_fn(|index| {
+            [_mm256_set1_epi64x((1 << 40) + index as i64 * 7_919); 2]
+        }),
+        right: std::array::from_fn(|index| [_mm256_set1_epi64x((1 << 40) - index as i64 * 11); 2]),
+        output: [_mm256_setzero_ps(); VECTORS],
     })
 }
 
@@ -137,6 +148,13 @@ fn bench_all_throughput(criterion: &mut Criterion) {
         "i32": i64_buffers, |left, right| i32x8::from_i64(left, right);
         "f32_via_i32": i64_buffers, |left, right| _mm256_castps_si256(_mm256_cvtepi32_ps(i32x8::from_i64(left, right)));
     });
+    bench_throughput!(criterion, "sub_i64_to_f32", {
+        "direct": i64_pair_buffers, |left, right| f32x8::from_i64(
+            _mm256_sub_epi64(left[0], right[0]),
+            _mm256_sub_epi64(left[1], right[1])
+        );
+        "via_i32": i64_pair_buffers, |left, right| f32x8::sub_i64_via_i32(left, right);
+    });
 }
 
 #[target_feature(enable = "avx2,fma")]
@@ -172,6 +190,15 @@ fn bench_all_latency(criterion: &mut Criterion) {
         "f32": i32_start, i32_operand, |left, right| _mm256_castps_si256(f32x8::from_i64(left, right));
         "i32": i32_start, i32_operand, |left, right| i32x8::from_i64(left, right);
         "f32_via_i32": i32_start, i32_operand, |left, right| _mm256_castps_si256(_mm256_cvtepi32_ps(i32x8::from_i64(left, right)));
+    });
+    bench_latency!(criterion, "sub_i64_to_f32", {
+        "direct": i32_start, i32_operand, |left, right| _mm256_castps_si256(f32x8::from_i64(
+            _mm256_sub_epi64(left, right),
+            _mm256_sub_epi64(right, left)
+        ));
+        "via_i32": i32_start, i32_operand, |left, right| _mm256_castps_si256(
+            f32x8::sub_i64_via_i32([left, right], [right, left])
+        );
     });
 }
 
