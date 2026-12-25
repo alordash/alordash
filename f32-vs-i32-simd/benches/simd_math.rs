@@ -135,6 +135,7 @@ fn bench_all_throughput(criterion: &mut Criterion) {
     bench_throughput!(criterion, "cast_from_i64", {
         "f32": i64_buffers, |left, right| _mm256_castps_si256(f32x8::from_i64(left, right));
         "i32": i64_buffers, |left, right| i32x8::from_i64(left, right);
+        "f32_via_i32": i64_buffers, |left, right| _mm256_castps_si256(_mm256_cvtepi32_ps(i32x8::from_i64(left, right)));
     });
 }
 
@@ -170,6 +171,7 @@ fn bench_all_latency(criterion: &mut Criterion) {
     bench_latency!(criterion, "cast_from_i64", {
         "f32": i32_start, i32_operand, |left, right| _mm256_castps_si256(f32x8::from_i64(left, right));
         "i32": i32_start, i32_operand, |left, right| i32x8::from_i64(left, right);
+        "f32_via_i32": i32_start, i32_operand, |left, right| _mm256_castps_si256(_mm256_cvtepi32_ps(i32x8::from_i64(left, right)));
     });
 }
 
