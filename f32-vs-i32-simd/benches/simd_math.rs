@@ -38,6 +38,15 @@ fn i32_buffers() -> Box<Buffers<__m256i>> {
     })
 }
 
+#[target_feature(enable = "avx2")]
+fn i64_buffers() -> Box<Buffers<__m256i>> {
+    Box::new(Buffers {
+        left: std::array::from_fn(|index| _mm256_set1_epi64x((1 << 40) + index as i64 * 7_919)),
+        right: std::array::from_fn(|index| _mm256_set1_epi64x(-(1 << 40) - index as i64 * 11)),
+        output: [_mm256_setzero_si256(); VECTORS],
+    })
+}
+
 macro_rules! bench_throughput {
     ($criterion:expr, $operation:literal, {
         $($variant:literal: $buffers:ident, |$left:ident, $right:ident| $body:expr;)+
@@ -123,6 +132,10 @@ fn bench_all_throughput(criterion: &mut Criterion) {
         "f32": f32_buffers, |left, _right| f32x8::sqrt(left);
         "i32": i32_buffers, |left, _right| i32x8::sqrt(left);
     });
+    bench_throughput!(criterion, "cast_from_i64", {
+        "f32": i64_buffers, |left, right| _mm256_castps_si256(f32x8::from_i64(left, right));
+        "i32": i64_buffers, |left, right| i32x8::from_i64(left, right);
+    });
 }
 
 #[target_feature(enable = "avx2,fma")]
@@ -153,6 +166,10 @@ fn bench_all_latency(criterion: &mut Criterion) {
     bench_latency!(criterion, "div", {
         "f32": f32_start, f32_operand, |left, right| f32x8::div(left, right);
         "i32": i32_start, i32_operand, |left, right| i32x8::div(left, right);
+    });
+    bench_latency!(criterion, "cast_from_i64", {
+        "f32": i32_start, i32_operand, |left, right| _mm256_castps_si256(f32x8::from_i64(left, right));
+        "i32": i32_start, i32_operand, |left, right| i32x8::from_i64(left, right);
     });
 }
 

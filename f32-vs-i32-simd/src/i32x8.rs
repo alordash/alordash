@@ -57,6 +57,18 @@ pub fn sqrt(value: __m256i) -> __m256i {
     truncate_to_i32(low, high)
 }
 
+/// Low 32 bits of every `i64` lane, same as `as i32`.
+#[inline]
+#[target_feature(enable = "avx2,fma")]
+pub fn from_i64(low: __m256i, high: __m256i) -> __m256i {
+    const EVEN_LANES: i32 = 0b10_00_10_00;
+    const RESTORE_ORDER: i32 = 0b11_01_10_00;
+
+    let interleaved =
+        _mm256_shuffle_ps::<EVEN_LANES>(_mm256_castsi256_ps(low), _mm256_castsi256_ps(high));
+    _mm256_permute4x64_epi64::<RESTORE_ORDER>(_mm256_castps_si256(interleaved))
+}
+
 #[inline]
 #[target_feature(enable = "avx2,fma")]
 fn low_to_f64(value: __m256i) -> __m256d {
@@ -104,6 +116,30 @@ mod tests {
             );
             std::mem::transmute(result)
         }
+    }
+
+    #[test]
+    fn from_i64_matches_scalar() {
+        // Arrange
+        let values = [
+            0,
+            -1,
+            1 << 32,
+            i64::MAX,
+            i64::MIN,
+            123_456_789_012,
+            -5,
+            1 << 31,
+        ];
+        let [low, high]: [__m256i; 2] = unsafe { std::mem::transmute(values) };
+        let expected_lanes = values.map(|value| value as i32);
+        assert!(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma"));
+
+        // Act
+        let actual_lanes: [i32; 8] = unsafe { std::mem::transmute(from_i64(low, high)) };
+
+        // Assert
+        assert_eq!(actual_lanes, expected_lanes);
     }
 
     #[test]
